@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arcade Hub</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 2rem 1.5rem;
+    }
+
+    header {
+      max-width: 1100px;
+      margin: 0 auto 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      letter-spacing: -0.02em;
+    }
+
+    #search {
+      background: var(--surface);
+      border: 1px solid #334155;
+      color: var(--text);
+      padding: 0.65rem 1rem;
+      border-radius: 8px;
+      width: 280px;
+      font-size: 0.95rem;
+    }
+
+    #search:focus {
+      outline: 2px solid var(--accent);
+      border-color: transparent;
+    }
+
+    .grid {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 1.25rem;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .card:hover {
+      transform: translateY(-3px);
+      background: var(--surface-hover);
+    }
+
+    .tag {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .card h2 {
+      font-size: 1.1rem;
+    }
+
+    .card p {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    /* Player Overlay */
+    #playerModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.92);
+      z-index: 100;
+      flex-direction: column;
+      padding: 1rem;
+    }
+
+    #playerModal.active {
+      display: flex;
+    }
+
+    .player-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 0.75rem;
+      max-width: 1100px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid #475569;
+      padding: 0.45rem 0.9rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    .btn:hover {
+      background: var(--surface-hover);
+    }
+
+    #gameFrame {
+      flex: 1;
+      width: 100%;
+      max-width: 1100px;
+      margin: 0 auto;
+      border: none;
+      border-radius: 10px;
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Arcade Hub</h1>
+    <input type="text" id="search" placeholder="Search games..." aria-label="Search games" />
+  </header>
+
+  <main class="grid" id="gameGrid"></main>
+
+  <div id="playerModal" role="dialog" aria-modal="true">
+    <div class="player-bar">
+      <strong id="activeTitle">Game Title</strong>
+      <div>
+        <button class="btn" id="fullscreenBtn">Fullscreen</button>
+        <button class="btn" id="closeBtn">Close</button>
+      </div>
+    </div>
+    <iframe id="gameFrame" title="Game Viewport" allowfullscreen></iframe>
+  </div>
+
+  <script>
+    // Replace 'url' with paths to your own locally hosted HTML5 games
+    const GAMES = [
+      { title: "Clicker Prototype", genre: "Incremental", desc: "Resource gathering and upgrades.", url: "games/clicker/index.html" },
+      { title: "Physics Arena", genre: "Physics", desc: "2D ragdoll & rigid-body sandbox.", url: "games/physics/index.html" },
+      { title: "Voxel Builder", genre: "Sandbox", desc: "Block-based world exploration.", url: "games/voxel/index.html" },
+      { title: "Pixel Platformer", genre: "Platformer", desc: "Precision jumping and traps.", url: "games/platformer/index.html" },
+      { title: "Court Rivals", genre: "Sports", desc: "Fast-paced arcade 1v1 sports.", url: "games/sports/index.html" },
+      { title: "Kart Circuit", genre: "Racing", desc: "Top-down drift racing.", url: "games/kart/index.html" }
+    ];
+
+    const grid = document.getElementById("gameGrid");
+    const searchInput = document.getElementById("search");
+    const modal = document.getElementById("playerModal");
+    const frame = document.getElementById("gameFrame");
+    const activeTitle = document.getElementById("activeTitle");
+
+    function renderGames(filter = "") {
+      const term = filter.toLowerCase();
+      const filtered = GAMES.filter(
+        g => g.title.toLowerCase().includes(term) || g.genre.toLowerCase().includes(term)
+      );
+
+      grid.innerHTML = filtered.map(game => `
+        <article class="card" data-url="${game.url}" data-title="${game.title}">
+          <span class="tag">${game.genre}</span>
+          <h2>${game.title}</h2>
+          <p>${game.desc}</p>
+        </article>
+      `).join("");
+    }
+
+    grid.addEventListener("click", (e) => {
+      const card = e.target.closest(".card");
+      if (!card) return;
+      activeTitle.textContent = card.dataset.title;
+      frame.src = card.dataset.url;
+      modal.classList.add("active");
+    });
+
+    document.getElementById("closeBtn").addEventListener("click", () => {
+      modal.classList.remove("active");
+      frame.src = "about:blank";
+    });
+
+    document.getElementById("fullscreenBtn").addEventListener("click", () => {
+      if (frame.requestFullscreen) frame.requestFullscreen();
+    });
+
+    searchInput.addEventListener("input", (e) => renderGames(e.target.value));
+
+    renderGames();
+  </script>
+</body>
+</html>
