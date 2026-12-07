@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Clicker Prototype</title>
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, sans-serif;
+      user-select: none;
+    }
+    #score { font-size: 3rem; font-weight: 700; margin-bottom: 0.25rem; }
+    #rate { color: #94a3b8; margin-bottom: 2rem; }
+    #clickBtn {
+      width: 150px;
+      height: 150px;
+      border-radius: 50%;
+      border: none;
+      background: #38bdf8;
+      color: #0f172a;
+      font-size: 1.25rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.08s;
+    }
+    #clickBtn:active { transform: scale(0.93); }
+    .upgrades { margin-top: 2rem; display: flex; gap: 1rem; }
+    button.upgrade {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button.upgrade:disabled { opacity: 0.4; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div id="score">0</div>
+  <div id="rate">0 per second</div>
+  <button id="clickBtn">CLICK</button>
+
+  <div class="upgrades">
+    <button class="upgrade" id="powerBtn">+1 Click Power (Cost: 15)</button>
+    <button class="upgrade" id="autoBtn">+1 Auto/sec (Cost: 50)</button>
+  </div>
+
+  <script>
+    let points = 0, power = 1, auto = 0;
+    let powerCost = 15, autoCost = 50;
+
+    const scoreEl = document.getElementById("score");
+    const rateEl = document.getElementById("rate");
+    const powerBtn = document.getElementById("powerBtn");
+    const autoBtn = document.getElementById("autoBtn");
+
+    function updateUI() {
+      scoreEl.textContent = Math.floor(points);
+      rateEl.textContent = `${auto} per second`;
+      powerBtn.textContent = `+1 Click Power (Cost: ${powerCost})`;
+      autoBtn.textContent = `+1 Auto/sec (Cost: ${autoCost})`;
+      powerBtn.disabled = points < powerCost;
+      autoBtn.disabled = points < autoCost;
+    }
+
+    document.getElementById("clickBtn").onclick = () => { points += power; updateUI(); };
+    powerBtn.onclick = () => {
+      if (points >= powerCost) { points -= powerCost; power++; powerCost = Math.round(powerCost * 1.5); updateUI(); }
+    };
+    autoBtn.onclick = () => {
+      if (points >= autoCost) { points -= autoCost; auto++; autoCost = Math.round(autoCost * 1.6); updateUI(); }
+    };
+
+    setInterval(() => { points += auto / 10; updateUI(); }, 100);
+    updateUI();
+  </script>
+</body>
+</html>
