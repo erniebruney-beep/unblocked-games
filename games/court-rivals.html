@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Court Rivals</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+    #hud {
+      width: 100%;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      z-index: 5;
+    }
+    .hud-left, .hud-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .score-box {
+      background: #0f172a;
+      border: 1px solid #334155;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .p1 { color: #38bdf8; }
+    .p2 { color: #fb7185; }
+    button {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #475569; }
+    canvas {
+      display: block;
+      flex: 1;
+      width: 100%;
+      cursor: crosshair;
+    }
+    #controls-note {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85);
+      color: #94a3b8;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      pointer-events: none;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="hud-left">
+      <button type="button" onclick="returnToHub()">← Back</button>
+      <div class="score-box"><span class="p1">P1: <span id="s1">0</span></span> | <span class="p2">P2: <span id="s2">0</span></span></div>
+    </div>
+    <div class="hud-right">
+      <button type="button" onclick="resetMatch()">Reset Score</button>
+    </div>
+  </div>
+
+  <canvas id="court"></canvas>
+  <div id="controls-note">P1: A/D move, W jump, Space shoot • P2: Left/Right move, Up jump, Enter shoot • First to 11 wins</div>
+
+  <script>
+    const canvas = document.getElementById("court");
+    const ctx = canvas.getContext("2d");
+    const s1El = document.getElementById("s1");
+    const s2El = document.getElementById("s2");
+
+    let width, height, floorY;
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight - document.getElementById("hud").offsetHeight;
+      floorY = height - 48;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const keys = {};
+    window.addEventListener("keydown", e => { keys[e.code] = true; });
+    window.addEventListener("keyup", e => { keys[e.code] = false; });
+
+    const gravity = 0.55;
+    let score1 = 0, score2 = 0;
+
+    const p1 = { x: 140, y: 0, vx: 0, vy: 0, r: 18, color: "#38bdf8", facing: 1, onGround: false };
+    const p2 = { x: 520, y: 0, vx: 0, vy: 0, r: 18, color: "#fb7185", facing: -1, onGround: false };
+
+    const ball = {
+      x: 320, y: 160, vx: 0, vy: 0, r: 12,
+      owner: null, cooldown: 0
+    };
+
+    function getHoops() {
+      const leftRimX = 75;
+      const rightRimX = Math.max(leftRimX + 260, width - 75);
+      const rimY = Math.max(150, floorY - 190);
+      return {
+        left: { rimX: leftRimX, rimY, rimR: 22, boardX: 38, boardTop: rimY - 55, boardH: 75, ownerScored: 2 },
+        right: { rimX: rightRimX, rimY, rimR: 22, boardX: rightRimX + 32, boardTop: rimY - 55, boardH: 75, ownerScored: 1 }
+      };
+    }
+
+    function resetPositions() {
+      p1.x = Math.min(180, width * 0.25);
+      p1.y = floorY - p1.r;
+      p1.vx = 0; p1.vy = 0;
+
+      p2.x = Math.max(width - 180, width * 0.75);
+      p2.y = floorY - p2.r;
+      p2.vx = 0; p2.vy = 0;
+
+      ball.x = width / 2;
+      ball.y = floorY - 140;
+      ball.vx = 0;
+      ball.vy = -4;
+      ball.owner = null;
+      ball.cooldown = 15;
+    }
+
+    function resetMatch() {
+      score1 = 0;
+      score2 = 0;
+      s1El.textContent = 0;
+      s2El.textContent = 0;
+      resetPositions();
+    }
+
+    function updatePlayer(player, controls) {
+      if (keys[controls.left]) {
+        player.vx = -5.2;
+        player.facing = -1;
+      } else if (keys[controls.right]) {
+        player.vx = 5.2;
+        player.facing = 1;
+      } else {
+        player.vx *= 0.78;
+      }
+
+      if (keys[controls.jump] && player.onGround) {
+        player.vy = -12.5;
+        player.onGround = false;
+      }
+
+      player.vy += gravity;
+      player.x += player.vx;
+      player.y += player.vy;
+
+      if (player.x - player.r < 24) player.x = 24 + player.r;
+      if (player.x + player.r > width - 24) player.x = width - 24 - player.r;
+
+      if (player.y + player.r >= floorY) {
+        player.y = floorY - player.r;
+        player.vy = 0;
+        player.onGround = true;
+      }
+
+      if (keys[controls.shoot] && ball.owner === player) {
+        const hoops = getHoops();
+        const target = player === p1 ? hoops.right : hoops.left;
+        const dx = target.rimX - ball.x;
+        const dy = (target.rimY - 55) - ball.y;
+        ball.owner = null;
+        ball.cooldown = 20;
+        ball.vx = dx * 0.032 + player.facing * 3.5;
+        ball.vy = dy * 0.032 - 8.5;
+      }
+    }
+
+    function updateBall() {
+      if (ball.cooldown > 0) ball.cooldown--;
+
+      if (ball.owner) {
+        ball.x = ball.owner.x + ball.owner.facing * (ball.owner.r + 4);
+        ball.y = ball.owner.y - 4;
+        ball.vx = 0;
+        ball.vy = 0;
+        return;
+      }
+
+      ball.vy += gravity * 0.85;
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+
+      if (ball.x - ball.r < 24) {
+        ball.x = 24 + ball.r;
+        ball.vx *= -0.75;
+      } else if (ball.x + ball.r > width - 24) {
+        ball.x = width - 24 - ball.r;
+        ball.vx *= -0.75;
+      }
+
+      if (ball.y + ball.r >= floorY) {
+        ball.y = floorY - ball.r;
+        ball.vy *= -0.72;
+        ball.vx *= 0.85;
+      }
+
+      const hoops = getHoops();
+      [hoops.left, hoops.right].forEach(h => {
+        // Backboard hit
+        if (
+          ball.x + ball.r > h.boardX - 4 &&
+          ball.x - ball.r < h.boardX + 4 &&
+          ball.y + ball.r > h.boardTop &&
+          ball.y - ball.r < h.boardTop + h.boardH
+        ) {
+          ball.vx *= -0.8;
+          ball.x += ball.vx > 0 ? 4 : -4;
+        }
+
+        // Rim edge bounce
+        const dx = ball.x - h.rimX;
+        const dy = ball.y - h.rimY;
+        const dist = Math.hypot(dx, dy);
+        if (dist < ball.r + 5 && dist > 0) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          ball.vx = nx * 6;
+          ball.vy = ny * 6;
+        }
+
+        // Score check (moving downward through rim)
+        if (
+          ball.vy > 0 &&
+          Math.abs(ball.x - h.rimX) < h.rimR &&
+          Math.abs(ball.y - h.rimY) < 12
+        ) {
+          if (h.ownerScored === 1) {
+            score1++;
+            s1El.textContent = score1;
+          } else {
+            score2++;
+            s2El.textContent = score2;
+          }
+          resetPositions();
+        }
+      });
+
+      // Pickup check
+      if (ball.cooldown === 0) {
+        [p1, p2].forEach(player => {
+          if (Math.hypot(ball.x - player.x, ball.y - player.y) < ball.r + player.r + 8) {
+            ball.owner = player;
+          }
+        });
+      }
+    }
+
+    function drawCourt() {
+      ctx.clearRect(0, 0, width, height);
+
+      // Court floor
+      ctx.fillStyle = "#92400e";
+      ctx.fillRect(0, floorY, width, height - floorY);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(0, floorY, width, 5);
+
+      // Center line
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(width / 2, 40);
+      ctx.lineTo(width / 2, floorY);
+      ctx.stroke();
+
+      const hoops = getHoops();
+      [hoops.left, hoops.right].forEach(h => {
+        // Backboard
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(h.boardX - 3, h.boardTop, 6, h.boardH);
+        // Rim
+        ctx.strokeStyle = "#f97316";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(h.rimX - h.rimR, h.rimY);
+        ctx.lineTo(h.rimX + h.rimR, h.rimY);
+        ctx.stroke();
+      });
+
+      // Players
+      [p1, p2].forEach(player => {
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+        ctx.fillStyle = player.color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      });
+
+      // Basketball
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#ea580c";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fed7aa";
+      ctx.stroke();
+    }
+
+    resetPositions();
+
+    function loop() {
+      updatePlayer(p1, { left: "KeyA", right: "KeyD", jump: "KeyW", shoot: "Space" });
+      updatePlayer(p2, { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", shoot: "Enter" });
+      updateBall();
+      drawCourt();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+
+    function returnToHub() {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "CLOSE_GAME_MODAL" }, "*");
+        return;
+      }
+      if (document.referrer && document.referrer.includes("unblocked-games")) {
+        window.history.back();
+      } else {
+        window.location.href = "../index.html";
+      }
+    }
+  </script>
+</body>
+</html>
