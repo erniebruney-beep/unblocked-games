@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voxel Builder</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+    #toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      z-index: 5;
+    }
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      padding: 6px 11px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #475569; }
+    button.active {
+      background: #2563eb;
+      border-color: #60a5fa;
+    }
+    button.danger {
+      background: #7f1d1d;
+      border-color: #ef4444;
+    }
+    button.danger:hover { background: #991b1b; }
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 2px solid transparent;
+      cursor: pointer;
+    }
+    .swatch.selected {
+      border-color: #ffffff;
+      transform: scale(1.1);
+    }
+    canvas {
+      display: block;
+      flex: 1;
+      width: 100%;
+    }
+    #hint {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.88);
+      color: #cbd5e1;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <div class="group">
+      <button type="button" onclick="returnToHub()">← Back</button>
+      <button id="mode-place" class="active" type="button" onclick="setMode('place')">Place</button>
+      <button id="mode-remove" type="button" onclick="setMode('remove')">Remove</button>
+      <button id="mode-pan" type="button" onclick="setMode('pan')">Pan</button>
+    </div>
+
+    <div class="group" id="palette">
+      <button class="swatch selected" type="button" data-color="#38bdf8" style="background:#38bdf8" title="Sky"></button>
+      <button class="swatch" type="button" data-color="#22c55e" style="background:#22c55e" title="Grass"></button>
+      <button class="swatch" type="button" data-color="#f59e0b" style="background:#f59e0b" title="Sand / Gold"></button>
+      <button class="swatch" type="button" data-color="#ef4444" style="background:#ef4444" title="Brick"></button>
+      <button class="swatch" type="button" data-color="#a855f7" style="background:#a855f7" title="Crystal"></button>
+      <button class="swatch" type="button" data-color="#e2e8f0" style="background:#e2e8f0" title="Stone"></button>
+      <button class="swatch" type="button" data-color="#78350f" style="background:#78350f" title="Wood"></button>
+    </div>
+
+    <div class="group">
+      <button type="button" onclick="rotateView(-1)">↺ Rotate</button>
+      <button type="button" onclick="rotateView(1)">Rotate ↻</button>
+      <button type="button" onclick="zoomView(1.15)">+</button>
+      <button type="button" onclick="zoomView(0.85)">-</button>
+      <button class="danger" type="button" onclick="clearVoxels()">Clear</button>
+    </div>
+  </div>
+
+  <canvas id="scene"></canvas>
+  <div id="hint">Click tile/block to Place or Remove • Right-drag (or Pan mode) to move camera • Scroll to zoom • Q/E to rotate</div>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    const GRID_SIZE = 8;
+    const TILE_W = 36;
+    const TILE_H = 18;
+    const BLOCK_H = 22;
+
+    let width, height;
+    let camX = 0, camY = 90;
+    let zoom = 1;
+    let angleIndex = 0; // 0, 1, 2, 3 * 90 deg
+    let mode = "place";
+    let currentColor = "#38bdf8";
+
+    let isPanning = false;
+    let panStartX = 0, panStartY = 0;
+    let hoveredCell = null;
+
+    // Map key: "x,y,z" -> hex color (y = height above floor, y >= 0)
+    const voxels = new Map();
+
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight - document.getElementById("toolbar").offsetHeight;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function seedStarterBuild() {
+      voxels.clear();
+      for (let x = 2; x <= 5; x++) {
+        for (let z = 2; z <= 5; z++) {
+          voxels.set(`${x},0,${z}`, "#e2e8f0");
+        }
+      }
+      voxels.set("3,1,3", "#22c55e");
+      voxels.set("4,1,3", "#22c55e");
+      voxels.set("3,1,4", "#38bdf8");
+      voxels.set("4,2,3", "#f59e0b");
+    }
+    seedStarterBuild();
+
+    function setMode(nextMode) {
+      mode = nextMode;
+      ["place", "remove", "pan"].forEach(m => {
+        document.getElementById(`mode-${m}`).classList.toggle("active", m === nextMode);
+      });
+      canvas.style.cursor = nextMode === "pan" ? "grab" : "pointer";
+    }
+
+    document.querySelectorAll(".swatch").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".swatch").forEach(s => s.classList.remove("selected"));
+        btn.classList.add("selected");
+        currentColor = btn.dataset.color;
+        if (mode === "pan") setMode("place");
+      });
+    });
+
+    function rotateView(dir) {
+      angleIndex = (angleIndex + dir + 4) % 4;
+    }
+
+    function zoomView(factor) {
+      zoom = Math.max(0.5, Math.min(2.2, zoom * factor));
+    }
+
+    function clearVoxels() {
+      voxels.clear();
+    }
+
+    window.addEventListener("keydown", e => {
+      if (e.key === "q" || e.key === "Q") rotateView(-1);
+      if (e.key === "e" || e.key === "E") rotateView(1);
+      if (e.key === "1") setMode("place");
+      if (e.key === "2") setMode("remove");
+      if (e.key === "3") setMode("pan");
+    });
+
+    // Map world (x, y, z) to rotated grid coords (rx, y, rz) for current camera angle
+    function toRotated(x, z) {
+      const mid = (GRID_SIZE - 1) / 2;
+      const dx = x - mid;
+      const dz = z - mid;
+      let rx, rz;
+      if (angleIndex === 0) { rx = dx; rz = dz; }
+      else if (angleIndex === 1) { rx = -dz; rz = dx; }
+      else if (angleIndex === 2) { rx = -dx; rz = -dz; }
+      else { rx = dz; rz = -dx; }
+      return { rx: rx + mid, rz: rz + mid };
+    }
+
+    // Convert rotated (rx, y, rz) to 2D canvas screen coordinates
+    function project(rx, y, rz) {
+      const mid = (GRID_SIZE - 1) / 2;
+      const u = rx - mid;
+      const v = rz - mid;
+      const sx = (u - v) * TILE_W * 0.5 * zoom + width * 0.5 + camX;
+      const sy = (u + v) * TILE_H * 0.5 * zoom - y * BLOCK_H * zoom + camY;
+      return { x: sx, y: sy };
+    }
+
+    function shadeHex(hex, amount) {
+      const num = parseInt(hex.replace("#", ""), 16);
+      const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + amount));
+      const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + amount));
+      const b = Math.max(0, Math.min(255, (num & 255) + amount));
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    function drawCube(rx, y, rz, color, isGhost = false) {
+      const tw = TILE_W * 0.5 * zoom;
+      const th = TILE_H * 0.5 * zoom;
+      const bh = BLOCK_H * zoom;
+
+      const topCenter = project(rx, y + 1, rz);
+      const botCenter = project(rx, y, rz);
+
+      const tN = { x: topCenter.x, y: topCenter.y - th };
+      const tE = { x: topCenter.x + tw, y: topCenter.y };
+      const tS = { x: topCenter.x, y: topCenter.y + th };
+      const tW = { x: topCenter.x - tw, y: topCenter.y };
+
+      const bE = { x: tE.x, y: tE.y + bh };
+      const bS = { x: tS.x, y: tS.y + bh };
+      const bW = { x: tW.x, y: tW.y + bh };
+
+      ctx.save();
+      if (isGhost) ctx.globalAlpha = 0.45;
+
+      // Left face
+      ctx.beginPath();
+      ctx.moveTo(tW.x, tW.y);
+      ctx.lineTo(tS.x, tS.y);
+      ctx.lineTo(bS.x, bS.y);
+      ctx.lineTo(bW.x, bW.y);
+      ctx.closePath();
+      ctx.fillStyle = shadeHex(color, -28);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Right face
+      ctx.beginPath();
+      ctx.moveTo(tS.x, tS.y);
+      ctx.lineTo(tE.x, tE.y);
+      ctx.lineTo(bE.x, bE.y);
+      ctx.lineTo(bS.x, bS.y);
+      ctx.closePath();
+      ctx.fillStyle = shadeHex(color, -52);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top face
+      ctx.beginPath();
+      ctx.moveTo(tN.x, tN.y);
+      ctx.lineTo(tE.x, tE.y);
+      ctx.lineTo(tS.x, tS.y);
+      ctx.lineTo(tW.x, tW.y);
+      ctx.closePath();
+      ctx.fillStyle = shadeHex(color, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawFloorGrid() {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        for (let z = 0; z < GRID_SIZE; z++) {
+          const { rx, rz } = toRotated(x, z);
+          const c = project(rx, 0, rz);
+          const tw = TILE_W * 0.5 * zoom;
+          const th = TILE_H * 0.5 * zoom;
+
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y - th);
+          ctx.lineTo(c.x + tw, c.y);
+          ctx.lineTo(c.x, c.y + th);
+          ctx.lineTo(c.x - tw, c.y);
+          ctx.closePath();
+
+          const isHovered = hoveredCell && hoveredCell.x === x && hoveredCell.z === z;
+          ctx.fillStyle = isHovered ? "rgba(56, 189, 248, 0.25)" : "rgba(30, 41, 59, 0.65)";
+          ctx.fill();
+          ctx.strokeStyle = "#475569";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Approximate hit test on floor tiles for fast building
+    function pickFloorCell(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+
+      let best = null;
+      let bestDist = Infinity;
+
+      for (let x = 0; x < GRID_SIZE; x++) {
+        for (let z = 0; z < GRID_SIZE; z++) {
+          const { rx, rz } = toRotated(x, z);
+          const c = project(rx, 0, rz);
+          const d = Math.hypot(px - c.x, py - c.y);
+          if (d < TILE_W * 0.65 * zoom && d < bestDist) {
+            bestDist = d;
+            best = { x, z };
+          }
+        }
+      }
+      return best;
+    }
+
+    function topHeightAt(x, z) {
+      let maxY = -1;
+      for (const key of voxels.keys()) {
+        const [vx, vy, vz] = key.split(",").map(Number);
+        if (vx === x && vz === z && vy > maxY) maxY = vy;
+      }
+      return maxY;
+    }
+
+    canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+    canvas.addEventListener("mousemove", e => {
+      if (isPanning) {
+        camX += e.clientX - panStartX;
+        camY += e.clientY - panStartY;
+        panStartX = e.clientX;
+        panStartY = e.clientY;
+        return;
+      }
+      hoveredCell = pickFloorCell(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener("mousedown", e => {
+      if (e.button === 2 || mode === "pan") {
+        isPanning = true;
+        panStartX = e.clientX;
+        panStartY = e.clientY;
+        canvas.style.cursor = "grabbing";
+        return;
+      }
+
+      const cell = pickFloorCell(e.clientX, e.clientY);
+      if (!cell) return;
+
+      const topY = topHeightAt(cell.x, cell.z);
+      if (mode === "place") {
+        const nextY = topY + 1;
+        if (nextY < 10) voxels.set(`${cell.x},${nextY},${cell.z}`, currentColor);
+      } else if (mode === "remove") {
+        if (topY >= 0) voxels.delete(`${cell.x},${topY},${cell.z}`);
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      isPanning = false;
+      canvas.style.cursor = mode === "pan" ? "grab" : "pointer";
+    });
+
+    canvas.addEventListener("wheel", e => {
+      e.preventDefault();
+      zoomView(e.deltaY < 0 ? 1.1 : 0.9);
+    }, { passive: false });
+
+    function render() {
+      ctx.clearRect(0, 0, width, height);
+      drawFloorGrid();
+
+      const items = [];
+      for (const [key, color] of voxels.entries()) {
+        const [x, y, z] = key.split(",").map(Number);
+        const { rx, rz } = toRotated(x, z);
+        items.push({ x, y, z, rx, rz, color, depth: rx + rz + y * 0.01 });
+      }
+
+      items.sort((a, b) => a.depth - b.depth);
+      for (const item of items) {
+        drawCube(item.rx, item.y, item.rz, item.color, false);
+      }
+
+      if (hoveredCell && mode === "place") {
+        const topY = topHeightAt(hoveredCell.x, hoveredCell.z);
+        const { rx, rz } = toRotated(hoveredCell.x, hoveredCell.z);
+        drawCube(rx, topY + 1, rz, currentColor, true);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    render();
+
+    function returnToHub() {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "CLOSE_GAME_MODAL" }, "*");
+        return;
+      }
+      if (document.referrer && document.referrer.includes("unblocked-games")) {
+        window.history.back();
+      } else {
+        window.location.href = "../index.html";
+      }
+    }
+  </script>
+</body>
+</html>
