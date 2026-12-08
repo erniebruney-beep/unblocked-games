@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Physics Arena — HTML5 Game</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: #121218;
+      color: #f0f0f5;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 16px;
+      overflow: hidden;
+    }
+
+    header {
+      margin-bottom: 10px;
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      letter-spacing: 0.02em;
+    }
+
+    #toolbar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+      background: #1e1e28;
+      padding: 10px 14px;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    button {
+      background: #2e2e3e;
+      color: #fff;
+      border: 1px solid #44445a;
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover {
+      background: #3e3e54;
+    }
+
+    button.active {
+      background: #4f46e5;
+      border-color: #6366f1;
+    }
+
+    #arena-container {
+      border: 2px solid #333344;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+      background: #181822;
+    }
+
+    #hint {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: #9ca3af;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Physics Arena</h1>
+  </header>
+
+  <main>
+    <nav id="toolbar" aria-label="Arena controls">
+      <button type="button" id="btn-box" class="active" onclick="setTool('box')">Spawn Box</button>
+      <button type="button" id="btn-ball" onclick="setTool('ball')">Spawn Ball</button>
+      <button type="button" id="btn-ragdoll" onclick="setTool('ragdoll')">Spawn Ragdoll</button>
+      <button type="button" id="btn-bomb" onclick="setTool('bomb')">Explosion</button>
+      <button type="button" id="btn-gravity" onclick="toggleGravity()">Gravity: ON</button>
+      <button type="button" onclick="resetArena()">Reset Arena</button>
+    </nav>
+
+    <div id="arena-container"></div>
+    <p id="hint">Click inside the arena to spawn or detonate • Drag any object with your mouse</p>
+  </main>
+
+  <script>
+    const {
+      Engine,
+      Render,
+      Runner,
+      Bodies,
+      Composite,
+      Constraint,
+      Mouse,
+      MouseConstraint,
+      Body,
+      Vector
+    } = Matter;
+
+    const WIDTH = 800;
+    const HEIGHT = 520;
+    let currentTool = 'box';
+    let gravityEnabled = true;
+
+    const engine = Engine.create();
+    const world = engine.world;
+
+    const render = Render.create({
+      element: document.getElementById('arena-container'),
+      engine: engine,
+      options: {
+        width: WIDTH,
+        height: HEIGHT,
+        wireframes: false,
+        background: '#181822'
+      }
+    });
+
+    Render.run(render);
+    const runner = Runner.create();
+    Runner.run(runner, engine);
+
+    function createArenaWalls() {
+      const wallOptions = { isStatic: true, render: { fillStyle: '#3f3f52' } };
+      const ground = Bodies.rectangle(WIDTH / 2, HEIGHT + 25, WIDTH, 60, wallOptions);
+      const ceiling = Bodies.rectangle(WIDTH / 2, -25, WIDTH, 60, wallOptions);
+      const leftWall = Bodies.rectangle(-25, HEIGHT / 2, 60, HEIGHT, wallOptions);
+      const rightWall = Bodies.rectangle(WIDTH + 25, HEIGHT / 2, 60, HEIGHT, wallOptions);
+
+      const rampLeft = Bodies.rectangle(200, 340, 220, 16, {
+        isStatic: true,
+        angle: Math.PI * 0.08,
+        render: { fillStyle: '#52526b' }
+      });
+
+      const rampRight = Bodies.rectangle(600, 240, 220, 16, {
+        isStatic: true,
+        angle: -Math.PI * 0.08,
+        render: { fillStyle: '#52526b' }
+      });
+
+      Composite.add(world, [ground, ceiling, leftWall, rightWall, rampLeft, rampRight]);
+    }
+
+    function spawnRagdoll(x, y) {
+      const group = Body.nextGroup(true);
+      const skin = { fillStyle: '#fbbf24' };
+      const shirt = { fillStyle: '#3b82f6' };
+      const pants = { fillStyle: '#10b981' };
+
+      const head = Bodies.circle(x, y - 45, 14, { collisionFilter: { group }, render: skin });
+      const torso = Bodies.rectangle(x, y, 24, 48, { collisionFilter: { group }, render: shirt });
+      const leftArm = Bodies.rectangle(x - 20, y - 5, 10, 36, { collisionFilter: { group }, render: skin });
+      const rightArm = Bodies.rectangle(x + 20, y - 5, 10, 36, { collisionFilter: { group }, render: skin });
+      const leftLeg = Bodies.rectangle(x - 8, y + 42, 11, 40, { collisionFilter: { group }, render: pants });
+      const rightLeg = Bodies.rectangle(x + 8, y + 42, 11, 40, { collisionFilter: { group }, render: pants });
+
+      const joints = [
+        Constraint.create({ bodyA: head, bodyB: torso, pointA: { x: 0, y: 14 }, pointB: { x: 0, y: -24 }, stiffness: 0.6, render: { visible: false } }),
+        Constraint.create({ bodyA: torso, bodyB: leftArm, pointA: { x: -12, y: -18 }, pointB: { x: 0, y: -14 }, stiffness: 0.6, render: { visible: false } }),
+        Constraint.create({ bodyA: torso, bodyB: rightArm, pointA: { x: 12, y: -18 }, pointB: { x: 0, y: -14 }, stiffness: 0.6, render: { visible: false } }),
+        Constraint.create({ bodyA: torso, bodyB: leftLeg, pointA: { x: -7, y: 24 }, pointB: { x: 0, y: -18 }, stiffness: 0.6, render: { visible: false } }),
+        Constraint.create({ bodyA: torso, bodyB: rightLeg, pointA: { x: 7, y: 24 }, pointB: { x: 0, y: -18 }, stiffness: 0.6, render: { visible: false } })
+      ];
+
+      Composite.add(world, [head, torso, leftArm, rightArm, leftLeg, rightLeg, ...joints]);
+    }
+
+    function triggerExplosion(x, y) {
+      const bodies = Composite.allBodies(world);
+      const radius = 220;
+      const forceMagnitude = 0.08;
+
+      bodies.forEach((body) => {
+        if (body.isStatic) return;
+        const delta = Vector.sub(body.position, { x, y });
+        const dist = Vector.magnitude(delta);
+        if (dist < radius && dist > 0) {
+          const strength = (1 - dist / radius) * forceMagnitude * body.mass;
+          const force = Vector.mult(Vector.normalise(delta), strength);
+          Body.applyForce(body, body.position, force);
+        }
+      });
+    }
+
+    const mouse = Mouse.create(render.canvas);
+    const mouseConstraint = MouseConstraint.create(engine, {
+      mouse: mouse,
+      constraint: {
+        stiffness: 0.2,
+        render: { visible: false }
+      }
+    });
+    Composite.add(world, mouseConstraint);
+    render.mouse = mouse;
+
+    render.canvas.addEventListener('mousedown', (e) => {
+      if (mouseConstraint.body) return;
+      const rect = render.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      const colors = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#a855f7', '#ec4899'];
+      const randomColor = colors[Math.floor(Math.random() * colors.length)];
+
+      if (currentTool === 'box') {
+        const size = 28 + Math.random() * 24;
+        Composite.add(world, Bodies.rectangle(x, y, size, size, {
+          restitution: 0.4,
+          render: { fillStyle: randomColor }
+        }));
+      } else if (currentTool === 'ball') {
+        const radius = 14 + Math.random() * 14;
+        Composite.add(world, Bodies.circle(x, y, radius, {
+          restitution: 0.85,
+          render: { fillStyle: randomColor }
+        }));
+      } else if (currentTool === 'ragdoll') {
+        spawnRagdoll(x, y);
+      } else if (currentTool === 'bomb') {
+        triggerExplosion(x, y);
+      }
+    });
+
+    function setTool(tool) {
+      currentTool = tool;
+      document.querySelectorAll('#toolbar button').forEach((btn) => btn.classList.remove('active'));
+      const activeBtn = document.getElementById('btn-' + tool);
+      if (activeBtn) activeBtn.classList.add('active');
+    }
+
+    function toggleGravity() {
+      gravityEnabled = !gravityEnabled;
+      engine.gravity.y = gravityEnabled ? 1 : 0;
+      document.getElementById('btn-gravity').textContent = `Gravity: ${gravityEnabled ? 'ON' : 'OFF'}`;
+    }
+
+    function resetArena() {
+      Composite.clear(world, false);
+      createArenaWalls();
+      Composite.add(world, mouseConstraint);
+      spawnRagdoll(400, 120);
+      Composite.add(world, Bodies.rectangle(360, 200, 45, 45, { render: { fillStyle: '#ef4444' } }));
+      Composite.add(world, Bodies.circle(440, 180, 22, { restitution: 0.85, render: { fillStyle: '#3b82f6' } }));
+    }
+
+    resetArena();
+  </script>
+</body>
+</html>
